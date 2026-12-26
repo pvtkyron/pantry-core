@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "paths": [
+    "etc/publishing/Assert-LibContractRotation.ps1",
+    "etc/publishing/Update-PantryArtifacts.ps1",
+    "etc/Distribution/tooling/prepare_snapshot.py",
+    "etc/Distribution/tooling/runtime_required_repair.py",
+    "etc/devtools/tests/ServiceFreeLifecycleTests.ps1",
+    "etc/devtools/Test-RevEngineBootstrapDownloads.ps1",
+    "etc/testing/skills/revengine-bootstrap-download-audit/SKILL.md",
+    "etc/publishing/Compose-PantryDeliveryProvenance.ps1",
+    "etc/devtools/tests/Test-PantryIndependentLanes.ps1",
+    "etc/Distribution/tooling/revengine_pipeline.py",
+    "etc/publishing/StageLauncherForPantry.ps1",
+    "etc/devtools/VerifiedCacheRetentionTests.cpp"
+  ]
+}
