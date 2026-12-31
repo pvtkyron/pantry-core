@@ -1,0 +1,85 @@
+name: Pantry Runtime Smoke
+'on':
+  workflow_call:
+    inputs:
+      capsule:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      capsule:
+        description: Optional encrypted source state; blank pins current Workspace main
+        required: false
+        default: ''
+        type: string
+permissions:
+  contents: read
+jobs:
+  sources:
+    name: Pin current source for manual runtime validation
+    if: ${{ github.event_name == 'workflow_dispatch' && github.workflow == 'Pantry Runtime Smoke' && inputs.capsule == '' && github.repository == 'pvtkyron/pantry-core' && github.ref == 'refs/heads/main' }}
+    uses: ./.github/workflows/source-pin-component.yml
+    secrets: inherit
+  test:
+    needs: sources
+    name: Published source and route availability
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 45
+    steps:
+    - name: Enable Git long paths before checkout
+      shell: pwsh
+      run: |
+        $ErrorActionPreference='Stop'
+        & git config --global core.longpaths true
+        if($LASTEXITCODE-ne0){throw 'Git long-path setup failed'}
+    - name: Open capsule helper
+      uses: actions/checkout@v6
+      with:
+        ref: ${{ github.sha }}
+        path: recipe
+        fetch-depth: 1
+        persist-credentials: false
+        show-progress: false
+        sparse-checkout: .github
+        sparse-checkout-cone-mode: false
+    - name: Open private Workspace state
+      id: state
+      uses: ./recipe/.github/actions/private-capsule
+      with:
+        mode: open
+        key: ${{ secrets[vars.MIX_KEY_NAME] }}
+        capsule: ${{ inputs.capsule || needs.sources.outputs.capsule }}
+        project: workspace
+    - name: Open pinned Workspace and integrated distribution
+      uses: actions/checkout@v6
+      with:
+        repository: ${{ secrets.MIX_REPO }}
+        token: ${{ secrets[vars.MIX_KEY_NAME] }}
+        ref: ${{ steps.state.outputs.workspace_ref }}
+        path: source
+        fetch-depth: 1
+        persist-credentials: false
+        show-progress: false
+        sparse-checkout: |
+          /*
+        sparse-checkout-cone-mode: false
+    - name: Validate published source and hosted routes
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        $ErrorActionPreference='Stop'
+        $expected=(& git -C source rev-parse HEAD).Trim().ToLowerInvariant()
+        if($LASTEXITCODE -ne 0 -or $expected -cnotmatch '^[0-9a-f]{40}$'){throw 'Pinned Workspace source unavailable'}
+        $history=@(& gh api 'repos/pvtkyron/pantry-core/commits?sha=main&per_page=100' | ConvertFrom-Json)
+        if($LASTEXITCODE -ne 0){throw 'Published Pantry Core history unavailable'}
+        $published=''
+        foreach($row in $history){
+          $match=[regex]::Match([string]$row.commit.message,'(?m)^Pantry-Source: ([0-9a-f]{40})$')
+          if($match.Success){$published=$match.Groups[1].Value;break}
+        }
+        if($published -cne $expected){throw "Published Pantry Core source mismatch: expected=$expected actual=$published"}
+        & ./source/etc/devtools/Test-PantryCoreRoutes.ps1
+        if(!$? -or $LASTEXITCODE){throw 'Published Pantry Core route probe failed'}
+        Write-Host "[PANTRY/POST-PUBLISH][OK] source=$expected hosted route/signature/index reachable"
+    if: ${{ always() && !cancelled() && github.repository == 'pvtkyron/pantry-core' && github.ref == 'refs/heads/main' && (needs.sources.result == 'success' || needs.sources.result == 'skipped') }}
